@@ -2,7 +2,7 @@
 import { CONFIG } from "./config.js";
 import { barras, COLORES, lineas } from "./graficos.js";
 
-const VERSION = "2.1.1";
+const VERSION = "2.1.2";
 const DEMO = new URLSearchParams(location.search).has("demo") || !CONFIG.CLAVE_PUBLICA;
 const api = DEMO ? (await import("./demo/motor_demo.js")).crearApiDemo() : (await import("./api.js")).crearApi(CONFIG);
 
@@ -68,7 +68,7 @@ function anotado(m) {
 const horaCorta = (m) => { const a = anotado(m); if (!a) return null; return a.fecha === m.fecha_gasto ? a.hora : `anotado ${ddmm(a.fecha)}`; };
 
 // ───────────── estado ─────────────
-const E = { base: null, tab: "dictar", mes: hoyLima().slice(0, 7), email: "", dictado: null, deshacer: null };
+const E = { base: null, tab: "dictar", mes: hoyLima().slice(0, 7), email: "", dictado: null, deshacer: null, filtroCat: null };
 const tcVigente = (moneda, fecha = hoyLima()) => moneda === "PEN" ? 1
   : (E.base.tiposCambio.filter((t) => t.moneda === moneda && t.fecha <= fecha).sort((a, b) => (a.fecha < b.fecha ? 1 : -1))[0]?.valor ?? null);
 
@@ -405,10 +405,35 @@ async function vistaMovimientos(v) {
     h("div", { class: "kpis" }, h("div", {}, h("span", { class: "suave" }, "Gastos"), h("strong", {}, soles(totG))),
       h("div", {}, h("span", { class: "suave" }, "Entradas"), h("strong", { class: "positivo" }, soles(totE))),
       h("div", {}, h("span", { class: "suave" }, "Neto"), h("strong", {}, soles(totE - totG)))),
-    h("div", { class: "barras" }, Object.entries(porCat).sort((a, b) => b[1] - a[1]).map(([c, x]) =>
-      h("div", { class: "barra" }, h("span", { class: "et" }, c), h("span", { class: "pista" }, h("span", { class: "relleno", style: `width:${(x / max) * 100}%` })),
-        h("span", { class: "val" }, soles(x))))));
-  v.lastChild.replaceWith(resumen, movs.length ? listaMovimientos(movs) : h("p", { class: "centro suave" }, "Sin movimientos este mes."));
+    h("div", { class: "barras" }));
+  const barras = resumen.querySelector(".barras");
+  const zona = h("div", {});
+  const claveCat = (m) => m.categoria || m.tipo;
+  const pintar = () => {
+    const sel = E.filtroCat;
+    barras.classList.toggle("con-filtro", !!sel);
+    barras.replaceChildren(...Object.entries(porCat).sort((a, b) => b[1] - a[1]).map(([c, x]) =>
+      h("button", { type: "button", class: `barra${c === sel ? " elegida" : ""}`, "aria-pressed": String(c === sel),
+        onclick: () => { E.filtroCat = E.filtroCat === c ? null : c; pintar(); } },
+        h("span", { class: "et" }, c), h("span", { class: "pista" }, h("span", { class: "relleno", style: `width:${(x / max) * 100}%` })),
+        h("span", { class: "val" }, soles(x)))));
+    if (!movs.length) return zona.replaceChildren(h("p", { class: "centro suave" }, "Sin movimientos este mes."));
+    if (!sel) return zona.replaceChildren(h("p", { class: "suave pequeño centro" }, "Toca una categoría para ver solo sus movimientos."), listaMovimientos(movs));
+    const filtrados = movs.filter((m) => claveCat(m) === sel);
+    const tot = filtrados.filter((m) => m.tipo === "Gasto" || m.tipo === "Inversión").reduce((s, m) => s + m.monto_pen, 0);
+    const porSub = {};
+    for (const m of filtrados) porSub[m.subcategoria || m.tipo] = (porSub[m.subcategoria || m.tipo] || 0) + m.monto_pen;
+    zona.replaceChildren(...[
+      h("div", { class: "filtro-activo" },
+        h("span", {}, h("strong", {}, sel), ` · ${filtrados.length} mov. · ${soles(tot)}`),
+        h("button", { type: "button", class: "enlace", onclick: () => { E.filtroCat = null; pintar(); } }, "Quitar filtro ✕")),
+      Object.keys(porSub).length > 1 ? h("p", { class: "suave pequeño" },
+        Object.entries(porSub).sort((a, b) => b[1] - a[1]).map(([s, x]) => `${s} ${soles(x)}`).join(" · ")) : null,
+      filtrados.length ? listaMovimientos(filtrados) : h("p", { class: "centro suave" }, `Sin movimientos de ${sel} este mes.`),
+    ].filter(Boolean));
+  };
+  pintar();
+  v.lastChild.replaceWith(resumen, zona);
 }
 
 function listaMovimientos(movs, conAnio = false) {
