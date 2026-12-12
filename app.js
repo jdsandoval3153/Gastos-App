@@ -2,7 +2,7 @@
 import { CONFIG } from "./config.js";
 import { barras, COLORES, lineas } from "./graficos.js";
 
-const VERSION = "2.1.2";
+const VERSION = "2.1.3";
 const DEMO = new URLSearchParams(location.search).has("demo") || !CONFIG.CLAVE_PUBLICA;
 const api = DEMO ? (await import("./demo/motor_demo.js")).crearApiDemo() : (await import("./api.js")).crearApi(CONFIG);
 

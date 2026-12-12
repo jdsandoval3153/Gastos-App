@@ -83,10 +83,10 @@ fieldset.fila-form legend { font-size: 14px; color: var(--suave); padding: 0 6px
 .mes h2 { margin: 0; text-transform: capitalize; } .mes button { width: 48px; }
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .kpis div { display: flex; flex-direction: column; } .kpis span { font-size: 13px; } .kpis strong { font-size: 17px; font-variant-numeric: tabular-nums; }
-.barras { margin-top: 14px; display: grid; gap: 6px; }
+.barras { margin-top: 14px; display: grid; gap: 2px; }
 .barra { display: grid; grid-template-columns: 34% 1fr auto; gap: 8px; align-items: center; font-size: 13px; }
 .barra .et { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-button.barra { width: 100%; background: none; border: 0; padding: 4px 6px; margin: 0; color: inherit; font: inherit; font-size: 13px;
+button.barra { width: 100%; min-height: 0; background: none; border: 0; padding: 2px 6px; margin: 0; color: inherit; font: inherit; font-size: 13px;
   text-align: left; border-radius: 8px; cursor: pointer; box-sizing: border-box; }
 button.barra:active { background: #eef2f0; }
 .barras.con-filtro button.barra:not(.elegida) { opacity: .45; }
