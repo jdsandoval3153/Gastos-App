@@ -1,12 +1,13 @@
 // Acceso a Supabase con la sesión del usuario. Todo pasa por la seguridad por libro (RLS):
 // la app solo puede leer y escribir lo del propio libro. La clave pública es la única que va aquí.
-const SELECT_MOV = "*, categorias(categoria, subcategoria), metodos_pago(nombre), proyectos(nombre)";
+const SELECT_BASE = "*, categorias(categoria, subcategoria), metodos_pago(nombre), proyectos(nombre)";
+let SELECT_MOV = SELECT_BASE;   // + personas(nombre) cuando la base ya tiene la tabla (script 11)
 
 function plano(m) {
   return {
     ...m,
     categoria: m.categorias?.categoria ?? "", subcategoria: m.categorias?.subcategoria ?? "",
-    metodo: m.metodos_pago?.nombre ?? "", proyecto: m.proyectos?.nombre ?? "",
+    metodo: m.metodos_pago?.nombre ?? "", proyecto: m.proyectos?.nombre ?? "", persona: m.personas?.nombre ?? "",
     monto_original: Number(m.monto_original), monto_pen: Number(m.monto_pen),
     tipo_cambio: Number(m.tipo_cambio), monto_reembolsado: m.monto_reembolsado === null ? null : Number(m.monto_reembolsado),
     cantidad: m.cantidad === null ? null : Number(m.cantidad), precio_unitario: m.precio_unitario === null ? null : Number(m.precio_unitario),
@@ -39,15 +40,20 @@ export function crearApi({ SUPABASE_URL, CLAVE_PUBLICA }) {
       const mi = ok(await sb.from("miembros_libro").select("libro_id, rol, libros(nombre)").order("rol"));
       if (!mi.length) throw new Error("Tu usuario no tiene un libro asignado");
       libroId = mi[0].libro_id;
-      const [cat, met, proy, tc] = await Promise.all([
+      const [cat, met, proy, tc, pers] = await Promise.all([
         sb.from("categorias").select("id, categoria, subcategoria").eq("activa", true).order("id"),
         sb.from("metodos_pago").select("id, nombre").eq("libro_id", libroId).eq("activo", true).order("nombre"),
         sb.from("proyectos").select("id, nombre").eq("libro_id", libroId).eq("activo", true).order("nombre"),
         sb.from("tipos_cambio").select("moneda, fecha, valor").order("fecha", { ascending: false }).limit(20),
+        sb.from("personas").select("id, nombre, alias").eq("libro_id", libroId).eq("activo", true).order("nombre"),
       ]);
+      // Si todavía no se corrió el script 11 (personas), la app sigue funcionando sin esa parte
+      const conPersonas = !pers.error;
+      SELECT_MOV = conPersonas ? `${SELECT_BASE}, personas(nombre)` : SELECT_BASE;
       return {
         libro: { id: libroId, nombre: mi[0].libros?.nombre ?? "Mi libro" },
         categorias: ok(cat), metodos: ok(met), proyectos: ok(proy),
+        personas: conPersonas ? pers.data : null,
         tiposCambio: ok(tc).map((t) => ({ ...t, valor: Number(t.valor) })),
       };
     },
@@ -112,6 +118,20 @@ export function crearApi({ SUPABASE_URL, CLAVE_PUBLICA }) {
     },
     async marcarEstado(id, estado) {
       ok(await sb.from("movimientos").update({ estado_reembolso: estado }).eq("id", id).select("id"));
+    },
+
+    // ---------- personas (deudores) ----------
+    async crearPersona(nombre) {
+      return ok(await sb.from("personas").insert({ libro_id: libroId, nombre: nombre.trim(), alias: [] })
+        .select("id, nombre, alias").single());
+    },
+    async saldosPersonas() {
+      return ok(await sb.from("saldos_personas").select("persona_id, nombre, prestado, cobrado, saldo, ultimo_movimiento")
+        .eq("libro_id", libroId)).map((s) => ({ ...s, prestado: Number(s.prestado), cobrado: Number(s.cobrado), saldo: Number(s.saldo) }));
+    },
+    async movimientosPersona(personaId) {
+      return ok(await sb.from("movimientos").select(SELECT_MOV).eq("libro_id", libroId).eq("persona_id", personaId)
+        .order("fecha_gasto").order("registrado_en")).map(plano);
     },
 
     async recorridos(limite = 60) {

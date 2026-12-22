@@ -143,3 +143,4 @@ h3 { font-size: 15px; margin: 16px 0 0; }
 details.tarjeta summary { cursor: pointer; font-weight: 600; }
 .mov .derecha-mov { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
 .mov .hora { font-size: 11px; color: var(--suave); font-variant-numeric: tabular-nums; font-weight: 400; }
+.persona-fila .tabla th:nth-child(2), .persona-fila .tabla td:nth-child(2) { text-align: left; }

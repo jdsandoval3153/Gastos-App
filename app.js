@@ -2,7 +2,7 @@
 import { CONFIG } from "./config.js";
 import { barras, COLORES, lineas } from "./graficos.js";
 
-const VERSION = "2.1.3";
+const VERSION = "2.2.0";
 const DEMO = new URLSearchParams(location.search).has("demo") || !CONFIG.CLAVE_PUBLICA;
 const api = DEMO ? (await import("./demo/motor_demo.js")).crearApiDemo() : (await import("./api.js")).crearApi(CONFIG);
 
@@ -31,6 +31,9 @@ const nombreMes = (ym) => `${MESES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)
 function finDeMes(ym) { const [y, m] = ym.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); }
 function moverMes(ym, n) { const [y, m] = ym.split("-").map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); }
 const esEntrada = (t) => t === "Reembolso" || t === "Ingreso ocasional";
+/** Subcategorías que llevan persona (préstamo suma a su saldo, cobro resta). */
+const SUB_PERSONA = ["Préstamos otorgados", "Cobro de préstamos"];
+const llevaPersona = (categoriaId) => SUB_PERSONA.includes(E.base.categorias.find((c) => String(c.id) === String(categoriaId))?.subcategoria);
 const guardarLocal = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
 const leerLocal = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 
@@ -171,7 +174,7 @@ function etiquetaFila(f) {
     h("div", { class: "linea1" }, h("span", {}, `${ddmm(f.fecha_gasto)} · ${f.descripcion}${det}`),
       h("strong", { class: esEntrada(f.tipo) ? "positivo" : "" }, monto(f.monto_original, f.moneda))),
     h("div", { class: "linea2 suave" },
-      [f.tipo !== "Gasto" ? f.tipo : null, f.categoria && `${f.categoria} / ${f.subcategoria}`, f.metodo_pago || "¿método?",
+      [f.tipo !== "Gasto" ? f.tipo : null, f.categoria && `${f.categoria} / ${f.subcategoria}`, f.persona ? `👤 ${f.persona}` : null, f.metodo_pago || "¿método?",
         f.moneda !== "PEN" && f.monto_pen ? `≈ ${soles(f.monto_pen)}` : null].filter(Boolean).join(" · ")),
     f.reembolsable ? h("div", { class: "chip reemb" }, `Reembolsable · ${f.proyecto || "¿proyecto?"}${f.concepto ? " · " + f.concepto : ""}`) : null);
 }
@@ -248,7 +251,7 @@ function prepararDeshacer(lote, n) {
 // ───────────── formulario (manual, prellenado o edición) ─────────────
 function filaVacia() {
   return { fecha_gasto: hoyLima(), tipo: "Gasto", categoria_id: "", descripcion: "", moneda: "PEN", monto_original: "",
-    tipo_cambio: 1, metodo_pago_id: "", reembolsable: false, proyecto_id: "", concepto: "", lugar: "" };
+    tipo_cambio: 1, metodo_pago_id: "", reembolsable: false, proyecto_id: "", concepto: "", lugar: "", persona_id: "" };
 }
 function desdeFicha(f) {
   const c = E.base.categorias.find((x) => x.categoria === f.categoria && x.subcategoria === f.subcategoria);
@@ -256,7 +259,7 @@ function desdeFicha(f) {
     moneda: f.moneda, monto_original: f.monto_original, tipo_cambio: f.tipo_cambio ?? tcVigente(f.moneda, f.fecha_gasto),
     metodo_pago_id: f.metodo_pago_id ?? "", reembolsable: f.reembolsable, proyecto_id: f.proyecto_id ?? "",
     concepto: f.concepto ?? "", lugar: f.lugar ?? "", producto: f.producto ?? null, cantidad: f.cantidad ?? null, unidad: f.unidad ?? "und",
-    precio_unitario: f.precio_unitario ?? null };
+    precio_unitario: f.precio_unitario ?? null, persona_id: f.persona_id ?? "" };
 }
 function selectCategorias(valor) {
   const grupos = {};
@@ -299,6 +302,30 @@ function bloqueFila(f, marcados, i, quitar) {
       campo("monto_original", "Cantidad", cant), h("label", { class: "campo" }, "Unidad", unidad),
       campo("monto_original", "Precio unitario", pu)),
     h("p", { class: "suave pequeño" }, "Si pones cantidad y precio, el monto se calcula solo. Al peso: pon el monto y el precio por kg, y la cantidad se calcula."));
+  // Persona: solo en préstamos y cobros; se puede crear una nueva desde aquí
+  const selPersona = h("select", { name: "persona_id" });
+  const opcionesPersona = (valor) => selPersona.replaceChildren(h("option", { value: "" }, "— ¿a quién? —"),
+    ...(E.base.personas || []).map((p) => h("option", { value: p.id, selected: String(p.id) === String(valor) }, p.nombre)),
+    h("option", { value: "__nueva" }, "＋ Nueva persona…"));
+  opcionesPersona(f.persona_id);
+  let ultimaPersona = selPersona.value;
+  selPersona.addEventListener("change", async () => {
+    if (selPersona.value !== "__nueva") { ultimaPersona = selPersona.value; return; }
+    const inp = h("input", { id: "nueva-persona", placeholder: "Nombre (ej.: Laura Camila)", maxlength: 60 });
+    setTimeout(() => inp.focus(), 50);
+    const okp = await modal("Nueva persona", h("label", { class: "campo" }, "Nombre", inp),
+      [{ texto: "Cancelar", valor: false }, { texto: "Crear", valor: true, clase: "primario" }]);
+    const nombre = inp.value.trim();
+    if (!okp || !nombre) { selPersona.value = ultimaPersona; return; }
+    try {
+      const p = await api.crearPersona(nombre);
+      E.base.personas = [...(E.base.personas || []), p].sort((a, b) => a.nombre.localeCompare(b.nombre));
+      opcionesPersona(p.id); ultimaPersona = String(p.id); toast(`Persona creada: ${p.nombre}`);
+    } catch (x) { toast(x.message.includes("duplicate") ? "Ya existe una persona con ese nombre" : x.message); selPersona.value = ultimaPersona; }
+  });
+  const filaPersona = campo("persona", "Persona", selPersona);
+  const verPersona = (catId) => { filaPersona.hidden = !E.base.personas || !llevaPersona(catId); };
+  verPersona(f.categoria_id);
   const bloque = h("fieldset", { class: "fila-form", "data-i": i },
     h("legend", {}, `Movimiento ${i + 1}`, quitar ? h("button", { type: "button", class: "enlace", onclick: quitar }, "Quitar") : null),
     h("div", { class: "dos" },
@@ -306,6 +333,7 @@ function bloqueFila(f, marcados, i, quitar) {
       h("label", { class: "campo" }, "Tipo", h("select", { name: "tipo" },
         ["Gasto", "Reembolso", "Ingreso ocasional", "Inversión"].map((t) => h("option", { value: t, selected: t === f.tipo }, t))))),
     campo("clasificacion", "Categoría", selectCategorias(f.categoria_id)),
+    filaPersona,
     campo("descripcion", "Descripción", h("input", { name: "descripcion", value: f.descripcion || "", required: true })),
     h("div", { class: "dos" },
       campo("monto_original", "Monto", h("input", { name: "monto_original", type: "number", step: "0.01", min: "0.01", inputmode: "decimal", value: f.monto_original ?? "", required: true })),
@@ -314,6 +342,7 @@ function bloqueFila(f, marcados, i, quitar) {
     campo("metodo_pago", "Método de pago", selectLista("metodo_pago_id", E.base.metodos, f.metodo_pago_id, "— método —")),
     detalle,
     h("label", { class: "check" }, reemb, " Lo reembolsa la empresa"), extraReemb);
+  bloque.querySelector("[name=categoria_id]").addEventListener("change", (e) => verPersona(e.target.value));
   // Cálculos de ayuda: cantidad × precio -> monto; al peso, monto / precio -> cantidad
   const montoIn = bloque.querySelector("[name=monto_original]");
   const r2 = (x) => Math.round(x * 100) / 100;
@@ -343,7 +372,8 @@ function leerFila(b) {
     moneda, monto_original: Number(v("monto_original").value), tipo_cambio: moneda === "PEN" ? 1 : Number(v("tipo_cambio").value),
     metodo_pago_id: v("metodo_pago_id").value ? Number(v("metodo_pago_id").value) : null, reembolsable: v("reembolsable").checked,
     proyecto_id: v("reembolsable").checked && v("proyecto_id").value ? Number(v("proyecto_id").value) : null,
-    concepto: v("reembolsable").checked ? v("concepto").value.trim() || null : null };
+    concepto: v("reembolsable").checked ? v("concepto").value.trim() || null : null,
+    ...(E.base.personas ? { persona_id: !b.querySelector("[data-campo=persona]").hidden && /^\d+$/.test(v("persona_id").value) ? Number(v("persona_id").value) : null } : {}) };
 }
 
 function formularioMovimientos(filas, marcados = [], motivo) {
@@ -443,7 +473,7 @@ function listaMovimientos(movs, conAnio = false) {
     if (m.fecha_gasto !== fecha) { fecha = m.fecha_gasto; lista.append(h("li", { class: "dia" }, conAnio ? fecha.split("-").reverse().join("/") : ddmm(fecha))); }
     lista.append(h("li", { class: "mov", onclick: () => detalleMovimiento(m) },
       h("div", {}, h("div", {}, m.descripcion), h("div", { class: "suave pequeño" },
-        [m.subcategoria || m.tipo, m.metodo, m.lugar, m.reembolsable ? `🧾 ${m.estado_reembolso}` : null].filter(Boolean).join(" · "))),
+        [m.subcategoria || m.tipo, m.persona ? `👤 ${m.persona}` : null, m.metodo, m.lugar, m.reembolsable ? `🧾 ${m.estado_reembolso}` : null].filter(Boolean).join(" · "))),
       h("div", { class: "derecha-mov" },
         h("strong", { class: esEntrada(m.tipo) ? "positivo" : "" }, `${esEntrada(m.tipo) ? "+" : ""}${monto(m.monto_original, m.moneda)}`),
         horaCorta(m) ? h("span", { class: "hora" }, horaCorta(m)) : null)));
@@ -456,7 +486,7 @@ async function detalleMovimiento(m) {
   const accion = await modal(m.descripcion, h("div", {},
     dato("Fecha", m.fecha_gasto), dato("Tipo", m.tipo), dato("Categoría", m.categoria && `${m.categoria} / ${m.subcategoria}`),
     dato("Monto", monto(m.monto_original, m.moneda)), m.moneda !== "PEN" ? dato("En soles", `${soles(m.monto_pen)} (TC ${m.tipo_cambio})`) : null,
-    dato("Método", m.metodo), dato("Lugar", m.lugar), dato("Producto", m.producto),
+    dato("Persona", m.persona), dato("Método", m.metodo), dato("Lugar", m.lugar), dato("Producto", m.producto),
     m.cantidad && m.precio_unitario ? dato("Cantidad", `${m.cantidad.toLocaleString("es-PE", { maximumFractionDigits: 3 })} ${m.unidad || "und"} × ${soles(m.precio_unitario)}`)
       : m.cantidad && m.cantidad !== 1 ? dato("Cantidad", `${m.cantidad} ${m.unidad || "und"}`) : null,
     m.reembolsable ? dato("Reembolso", `${m.estado_reembolso} · ${m.proyecto || "sin proyecto"}`) : null,
@@ -470,7 +500,7 @@ async function detalleMovimiento(m) {
 }
 function editarMovimiento(m) {
   const v = $("#vista");
-  const bloque = bloqueFila({ ...m, categoria_id: m.categoria_id ?? "", metodo_pago_id: m.metodo_pago_id ?? "", proyecto_id: m.proyecto_id ?? "" }, [], 0);
+  const bloque = bloqueFila({ ...m, categoria_id: m.categoria_id ?? "", metodo_pago_id: m.metodo_pago_id ?? "", proyecto_id: m.proyecto_id ?? "", persona_id: m.persona_id ?? "" }, [], 0);
   const err = h("p", { class: "error" });
   const guardar = h("button", { class: "primario", type: "submit" }, "Guardar cambios");
   const form = h("form", { class: "tarjeta", onsubmit: async (e) => {
@@ -481,6 +511,7 @@ function editarMovimiento(m) {
     if (!(f.monto_original > 0) || !f.descripcion || !f.metodo_pago_id || (f.tipo === "Gasto" && !f.categoria_id) || !(f.tipo_cambio > 0)) {
       err.textContent = "Revisa monto, descripción, método, categoría y tipo de cambio."; return;
     }
+    if (E.base.personas && llevaPersona(f.categoria_id) && !f.persona_id) { err.textContent = "Elige a qué persona corresponde el préstamo o el cobro."; return; }
     cargando(guardar, true, "Guardando…");
     try {
       await api.actualizarMovimiento(m.id, { fecha_gasto: f.fecha_gasto, tipo: f.tipo, categoria_id: f.categoria_id, descripcion: f.descripcion,
@@ -488,7 +519,8 @@ function editarMovimiento(m) {
         monto_pen: Math.round(f.monto_original * f.tipo_cambio * 100) / 100, metodo_pago_id: f.metodo_pago_id,
         reembolsable: f.reembolsable, proyecto_id: f.proyecto_id, concepto: f.concepto,
         lugar: f.lugar, producto: f.producto, cantidad: f.cantidad, unidad: f.unidad, precio_unitario: f.precio_unitario,
-        estado_reembolso: f.reembolsable ? (m.estado_reembolso || "Pendiente") : null });
+        estado_reembolso: f.reembolsable ? (m.estado_reembolso || "Pendiente") : null,
+        ...("persona_id" in f ? { persona_id: f.persona_id } : {}) });
       toast("Cambios guardados"); irA("movimientos");
     } catch (x) { err.textContent = x.message; cargando(guardar, false); }
   } }, h("h2", {}, "Editar movimiento"), bloque, err,
@@ -608,7 +640,8 @@ async function vistaAnalisis(v) {
       `${nombreMes(m.mes)}: ${soles(m.gasto)}${m.incluido === false ? " (fuera: mes atípico)" : ""}`))),
     h("p", { class: "suave pequeño" }, "Se calcula sola el día 1 de cada mes y no cambia durante el mes.")) : null;
 
-  v.lastChild.replaceWith(...[seccionMes, seccionCrec, seccionReemb, seccionPres, seccionRep, seccionCalc, seccionPrecios()].filter(Boolean));
+  v.lastChild.replaceWith(...[seccionMes, seccionCrec, seccionReemb, E.base.personas ? seccionPrestamos() : null,
+    seccionPres, seccionRep, seccionCalc, seccionPrecios()].filter(Boolean));
 }
 
 function seccionPresupuestos(porMes, ym, presup, meta) {
@@ -651,6 +684,45 @@ function seccionPresupuestos(porMes, ym, presup, meta) {
         } }, "Guardar")));
   };
   mostrar();
+  return sec;
+}
+
+/** Préstamos por cobrar: saldo por persona (préstamos − cobros) y su historial con saldo acumulado. */
+function seccionPrestamos() {
+  const sec = h("section", { class: "tarjeta", id: "prestamos" }, h("h2", {}, "Préstamos por cobrar"), h("p", { class: "suave" }, "Cargando…"));
+  const texto = (s) => (s > 0.004 ? `te debe ${soles(s)}` : s < -0.004 ? `a su favor ${soles(-s)}` : "al día");
+  (async () => {
+    const saldos = (await api.saldosPersonas()).filter((s) => s.prestado || s.cobrado)
+      .sort((a, b) => b.saldo - a.saldo || a.nombre.localeCompare(b.nombre));
+    if (!saldos.length) return sec.replaceChildren(h("h2", {}, "Préstamos por cobrar"),
+      h("p", { class: "suave pequeño" }, "Aún no hay préstamos con persona. Al dictar «le presté 50 a mi hermana» o «mi hermana me pagó 50», quedan aquí."));
+    const total = saldos.reduce((a, s) => a + Math.max(0, s.saldo), 0);
+    sec.replaceChildren(h("h2", {}, "Préstamos por cobrar"),
+      h("p", {}, "Te deben en total ", h("strong", {}, soles(total))),
+      h("ul", { class: "lista-mov" }, saldos.map((s) => {
+        const det = h("div", { class: "historial", hidden: true, onclick: (e) => e.stopPropagation() });
+        const li = h("li", { class: "mov columna persona-fila", onclick: async () => {
+          det.hidden = !det.hidden;
+          if (det.hidden || det.childElementCount) return;
+          det.append(h("p", { class: "suave pequeño" }, "Cargando…"));
+          const movs = (await api.movimientosPersona(s.persona_id)).filter((m) => SUB_PERSONA.includes(m.subcategoria));
+          let acc = 0;
+          det.replaceChildren(h("table", { class: "tabla" },
+            h("thead", {}, h("tr", {}, h("th", {}, "Fecha"), h("th", {}, "Detalle"), h("th", {}, "Monto"), h("th", {}, "Saldo"))),
+            h("tbody", {}, movs.map((m) => {
+              const signo = m.subcategoria === "Cobro de préstamos" ? -1 : 1;
+              acc = r2(acc + signo * m.monto_pen);
+              return h("tr", {}, h("td", {}, ddmm(m.fecha_gasto) + "/" + m.fecha_gasto.slice(2, 4)), h("td", {}, m.descripcion),
+                h("td", { class: signo < 0 ? "positivo" : "" }, `${signo < 0 ? "−" : "+"}${fmt.format(m.monto_pen)}`), h("td", {}, fmt.format(acc)));
+            }))));
+        } },
+          h("div", { class: "linea1" }, h("span", {}, `👤 ${s.nombre}`), h("strong", { class: s.saldo < -0.004 ? "positivo" : "" }, texto(s.saldo))),
+          h("div", { class: "suave pequeño" }, `Prestado ${soles(s.prestado)} · cobrado ${soles(s.cobrado)}${s.ultimo_movimiento ? ` · último ${ddmm(s.ultimo_movimiento)}` : ""}`),
+          det);
+        return li;
+      })),
+      h("p", { class: "suave pequeño" }, "Suma los préstamos (Familia / Préstamos otorgados) y resta los cobros (Ingreso ocasional / Cobro de préstamos) de cada persona. Toca una persona para ver su historial."));
+  })().catch((e) => sec.replaceChildren(h("h2", {}, "Préstamos por cobrar"), h("p", { class: "error" }, e.message)));
   return sec;
 }
 
@@ -840,7 +912,7 @@ async function descargarRespaldo() {
     Tipo: m.tipo, Categoría: m.categoria, Subcategoría: m.subcategoria, Descripción: m.descripcion, Moneda: m.moneda,
     "Monto original": m.monto_original, "Tipo de cambio": m.tipo_cambio, "Monto S/": m.monto_pen, Método: m.metodo, Lugar: m.lugar || "",
     Producto: m.producto || "", Cantidad: m.cantidad ?? "", Unidad: m.cantidad ? m.unidad : "", "Precio unitario": m.precio_unitario ?? "",
-    Reembolsable: m.reembolsable ? "Sí" : "", Proyecto: m.proyecto, Concepto: m.concepto || "", "Estado reembolso": m.estado_reembolso || "",
+    Reembolsable: m.reembolsable ? "Sí" : "", Proyecto: m.proyecto, Persona: m.persona || "", Concepto: m.concepto || "", "Estado reembolso": m.estado_reembolso || "",
     "Monto reembolsado": m.monto_reembolsado ?? "", Origen: m.origen,
   }));
   const ws = window.XLSX.utils.json_to_sheet(filas);
