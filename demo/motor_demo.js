@@ -2952,7 +2952,7 @@ function crearApiDemo() {
         categorias: ctx.catalogo,
         metodos: ctx.metodos,
         proyectos: ctx.proyectos,
-        personas: ctx.personas,
+        personas: ctx.personas.filter((p) => p.activo !== false),
         tiposCambio: ctx.tiposCambio
       };
     },
@@ -3002,6 +3002,12 @@ function crearApiDemo() {
       const p = { id: Math.max(0, ...ctx.personas.map((x) => x.id)) + 1, nombre, alias: [] };
       ctx.personas.push(p);
       return p;
+    },
+    async listarPersonas() {
+      return [...ctx.personas].map((p) => ({ activo: true, ...p })).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    },
+    async actualizarPersona(id, campos) {
+      Object.assign(ctx.personas.find((p) => p.id === id), campos);
     },
     async saldosPersonas() {
       return ctx.personas.map((p) => {

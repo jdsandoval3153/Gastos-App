@@ -125,6 +125,12 @@ export function crearApi({ SUPABASE_URL, CLAVE_PUBLICA }) {
       return ok(await sb.from("personas").insert({ libro_id: libroId, nombre: nombre.trim(), alias: [] })
         .select("id, nombre, alias").single());
     },
+    async listarPersonas() {
+      return ok(await sb.from("personas").select("id, nombre, alias, activo").eq("libro_id", libroId).order("nombre"));
+    },
+    async actualizarPersona(id, campos) {
+      ok(await sb.from("personas").update(campos).eq("id", id).select("id"));
+    },
     async saldosPersonas() {
       return ok(await sb.from("saldos_personas").select("persona_id, nombre, prestado, cobrado, saldo, ultimo_movimiento")
         .eq("libro_id", libroId)).map((s) => ({ ...s, prestado: Number(s.prestado), cobrado: Number(s.cobrado), saldo: Number(s.saldo) }));

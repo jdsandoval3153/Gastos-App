@@ -2,7 +2,7 @@
 import { CONFIG } from "./config.js";
 import { barras, COLORES, lineas } from "./graficos.js";
 
-const VERSION = "2.2.0";
+const VERSION = "2.2.1";
 const DEMO = new URLSearchParams(location.search).has("demo") || !CONFIG.CLAVE_PUBLICA;
 const api = DEMO ? (await import("./demo/motor_demo.js")).crearApiDemo() : (await import("./api.js")).crearApi(CONFIG);
 
@@ -131,6 +131,7 @@ function irA(tab) {
   const v = $("#vista"); v.replaceChildren(); window.scrollTo(0, 0);
   ({ dictar: vistaDictar, movimientos: vistaMovimientos, analisis: vistaAnalisis, reembolsos: vistaReembolsos,
     recorrido: (x) => { x.append(h("button", { class: "enlace", onclick: () => irA("mas") }, "‹ Volver a Más")); vistaRecorrido(x); },
+    personas: (x) => { x.append(h("button", { class: "enlace", onclick: () => irA("mas") }, "‹ Volver a Más")); vistaPersonas(x); },
     mas: vistaMas })[tab](v);
   document.querySelectorAll(".pestanas button").forEach((b) => b.classList.toggle("activa", b.dataset.tab === (tab === "recorrido" ? "mas" : tab)));
 }
@@ -897,12 +898,88 @@ function vistaMas(v) {
       try { await api.cambiarClave(n1.value); n1.value = n2.value = ""; toast("Contraseña cambiada"); } catch (x) { err.textContent = x.message; }
       cargando(btnC, false);
     } }, h("h2", {}, "Contraseña"), n1, n2, err, btnC),
+    E.base.personas ? h("section", { class: "tarjeta" }, h("h2", {}, "Personas"),
+      h("p", { class: "suave" }, "A quién le prestas: nombre, alias para dictar y si sigue activa."),
+      h("button", { class: "secundario ancho", id: "ver-personas", onclick: () => irA("personas") }, "Ver personas")) : document.createDocumentFragment(),
     h("section", { class: "tarjeta" }, h("h2", {}, "Recorrido de la IA"),
       h("p", { class: "suave" }, "Cada dictado con sus dudas, errores y costo."),
       h("button", { class: "secundario ancho", id: "ver-recorrido", onclick: () => irA("recorrido") }, "Ver recorrido")),
     h("section", { class: "tarjeta" }, h("p", { class: "suave" }, `Sesión: ${E.email}`),
       h("button", { class: "secundario ancho", onclick: async () => { await api.salir(); E.dictado = null; pantallaIngreso(); } }, "Cerrar sesión"),
       h("p", { class: "suave pequeño centro" }, `Gestor de Gastos ${VERSION}${DEMO ? " · demo" : ""}`)));
+}
+
+// ───────────── PERSONAS ─────────────
+const aliasTexto = (a) => (a || []).join(", ");
+const leerAlias = (t) => [...new Set(t.split(",").map((x) => x.trim()).filter(Boolean))].slice(0, 12);
+
+async function vistaPersonas(v) {
+  const cont = h("div", {}, h("p", { class: "centro suave" }, "Cargando…"));
+  v.append(cont);
+  let lista, saldos;
+  try { [lista, saldos] = await Promise.all([api.listarPersonas(), api.saldosPersonas()]); }
+  catch (x) { cont.replaceChildren(h("p", { class: "error" }, x.message)); return; }
+  const saldoDe = (id) => saldos.find((s) => s.persona_id === id)?.saldo ?? 0;
+  const recargarBase = () => { E.base.personas = lista.filter((p) => p.activo).map(({ id, nombre, alias }) => ({ id, nombre, alias }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre)); };
+
+  const tarjeta = (p) => {
+    const nombre = h("input", { name: "nombre", value: p.nombre, maxlength: 60 });
+    const alias = h("input", { name: "alias", value: aliasTexto(p.alias), placeholder: "hermana, Lau, Camila" });
+    const activo = h("input", { type: "checkbox", name: "activo", checked: p.activo });
+    const err = h("p", { class: "error" });
+    const btn = h("button", { class: "primario", type: "submit" }, "Guardar");
+    const s = saldoDe(p.id);
+    return h("form", { class: `tarjeta persona-ficha${p.activo ? "" : " inactiva"}`, "data-id": p.id, onsubmit: async (e) => {
+      e.preventDefault(); err.textContent = "";
+      const n = nombre.value.trim();
+      if (!n) return (err.textContent = "El nombre no puede quedar vacío.");
+      if (lista.some((x) => x.id !== p.id && x.nombre.toLowerCase() === n.toLowerCase())) return (err.textContent = "Ya existe otra persona con ese nombre.");
+      if (!activo.checked && Math.abs(s) > 0.004 && !(await confirmar("¿Desactivar con saldo pendiente?",
+        `${p.nombre} tiene un saldo de ${soles(s)}. Desactivada ya no aparece al dictar ni en el formulario, pero su saldo sigue en Análisis.`, "Desactivar"))) return;
+      cargando(btn, true, "Guardando…");
+      try {
+        const campos = { nombre: n, alias: leerAlias(alias.value), activo: activo.checked };
+        await api.actualizarPersona(p.id, campos); Object.assign(p, campos); recargarBase();
+        toast("Persona guardada"); pintar();
+      } catch (x) { err.textContent = x.message; cargando(btn, false); }
+    } },
+      h("div", { class: "linea1" }, h("h3", {}, `👤 ${p.nombre}`),
+        h("span", { class: s < -0.004 ? "positivo" : "suave" }, s > 0.004 ? `te debe ${soles(s)}` : s < -0.004 ? `a su favor ${soles(-s)}` : "al día")),
+      h("label", { class: "campo" }, "Nombre", nombre),
+      h("label", { class: "campo" }, "Alias para dictar (separados por coma)", alias),
+      h("label", { class: "check" }, activo, " Activa (aparece al dictar y en el formulario)"),
+      err, h("div", { class: "fila-botones" }, btn));
+  };
+
+  const nueva = () => {
+    const nombre = h("input", { id: "persona-nueva-nombre", placeholder: "Nombre (ej.: Pedro Ruiz)", maxlength: 60 });
+    const alias = h("input", { id: "persona-nueva-alias", placeholder: "Alias: primo, Pedrito" });
+    const err = h("p", { class: "error" });
+    const btn = h("button", { class: "primario", type: "submit" }, "Crear");
+    return h("form", { class: "tarjeta", onsubmit: async (e) => {
+      e.preventDefault(); err.textContent = "";
+      const n = nombre.value.trim();
+      if (!n) return (err.textContent = "Escribe el nombre.");
+      if (lista.some((x) => x.nombre.toLowerCase() === n.toLowerCase())) return (err.textContent = "Ya existe una persona con ese nombre.");
+      cargando(btn, true, "Creando…");
+      try {
+        const p = await api.crearPersona(n);
+        const al = leerAlias(alias.value);
+        if (al.length) await api.actualizarPersona(p.id, { alias: al });
+        lista.push({ ...p, alias: al, activo: true }); lista.sort((a, b) => a.nombre.localeCompare(b.nombre)); recargarBase();
+        toast(`Persona creada: ${n}`); pintar();
+      } catch (x) { err.textContent = x.message; cargando(btn, false); }
+    } }, h("h2", {}, "Nueva persona"), h("label", { class: "campo" }, "Nombre", nombre),
+      h("label", { class: "campo" }, "Alias (opcional, separados por coma)", alias), err, h("div", { class: "fila-botones" }, btn));
+  };
+
+  const pintar = () => cont.replaceChildren(
+    h("section", { class: "tarjeta" }, h("h2", {}, "Personas"),
+      h("p", { class: "suave pequeño" }, "La IA reconoce a cada persona por su nombre o por cualquiera de sus alias: con el alias «hermana», «le presté 50 a mi hermana» queda a nombre de esa persona. Una persona desactivada no aparece al dictar, pero conserva su historial y su saldo.")),
+    nueva(),
+    ...(lista.length ? lista.map(tarjeta) : [h("p", { class: "centro suave" }, "Aún no hay personas.")]));
+  pintar();
 }
 
 async function descargarRespaldo() {
