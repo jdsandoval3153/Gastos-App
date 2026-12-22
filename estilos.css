@@ -97,7 +97,8 @@ button.barra.elegida { background: #e6f0ec; font-weight: 600; }
 .relleno { display: block; height: 100%; background: var(--primario); border-radius: 6px; }
 .val { font-variant-numeric: tabular-nums; }
 .lista-mov { list-style: none; padding: 0; margin: 0; }
-.lista-mov .dia { font-size: 13px; color: var(--suave); padding: 12px 4px 4px; }
+.lista-mov .dia { font-size: 13px; color: var(--suave); padding: 12px 4px 4px; display: flex; justify-content: space-between; align-items: baseline; }
+.lista-mov .dia .total-dia { font-weight: 600; color: var(--texto, #1f2a27); }
 .mov { display: flex; gap: 10px; align-items: center; justify-content: space-between; background: var(--tarjeta); padding: 11px 12px;
   border: 1px solid var(--borde); border-radius: 12px; margin-bottom: 6px; cursor: pointer; }
 .mov strong { white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -2,7 +2,7 @@
 import { CONFIG } from "./config.js";
 import { barras, COLORES, lineas } from "./graficos.js";
 
-const VERSION = "2.2.1";
+const VERSION = "2.2.2";
 const DEMO = new URLSearchParams(location.search).has("demo") || !CONFIG.CLAVE_PUBLICA;
 const api = DEMO ? (await import("./demo/motor_demo.js")).crearApiDemo() : (await import("./api.js")).crearApi(CONFIG);
 
@@ -470,8 +470,20 @@ async function vistaMovimientos(v) {
 function listaMovimientos(movs, conAnio = false) {
   let fecha = "";
   const lista = h("ul", { class: "lista-mov" });
+  // Total por día de lo que se ve en la lista: salidas y, aparte, entradas
+  const porDia = {};
   for (const m of movs) {
-    if (m.fecha_gasto !== fecha) { fecha = m.fecha_gasto; lista.append(h("li", { class: "dia" }, conAnio ? fecha.split("-").reverse().join("/") : ddmm(fecha))); }
+    const d = (porDia[m.fecha_gasto] ||= { sale: 0, entra: 0 });
+    if (esEntrada(m.tipo)) d.entra += m.monto_pen; else d.sale += m.monto_pen;
+  }
+  for (const m of movs) {
+    if (m.fecha_gasto !== fecha) {
+      fecha = m.fecha_gasto;
+      const t = porDia[fecha];
+      lista.append(h("li", { class: "dia" }, h("span", {}, conAnio ? fecha.split("-").reverse().join("/") : ddmm(fecha)),
+        h("span", { class: "total-dia" }, t.sale > 0.004 ? soles(t.sale) : "",
+          t.entra > 0.004 ? h("span", { class: "positivo" }, `${t.sale > 0.004 ? " · " : ""}+${soles(t.entra)}`) : "")));
+    }
     lista.append(h("li", { class: "mov", onclick: () => detalleMovimiento(m) },
       h("div", {}, h("div", {}, m.descripcion), h("div", { class: "suave pequeño" },
         [m.subcategoria || m.tipo, m.persona ? `👤 ${m.persona}` : null, m.metodo, m.lugar, m.reembolsable ? `🧾 ${m.estado_reembolso}` : null].filter(Boolean).join(" · "))),
