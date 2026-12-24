@@ -2,7 +2,7 @@
 import { CONFIG } from "./config.js";
 import { barras, COLORES, lineas } from "./graficos.js";
 
-const VERSION = "2.2.2";
+const VERSION = "2.3.0";
 const DEMO = new URLSearchParams(location.search).has("demo") || !CONFIG.CLAVE_PUBLICA;
 const api = DEMO ? (await import("./demo/motor_demo.js")).crearApiDemo() : (await import("./api.js")).crearApi(CONFIG);
 
@@ -593,7 +593,7 @@ async function vistaAnalisis(v) {
     h("p", { class: `estado ${proyeccion > (meta ?? Infinity) ? "mal" : "bien"}` },
       proyeccion > (meta ?? Infinity) ? "⚠ " : "✓ ",
       `A este ritmo cerrarías el mes en ${soles(proyeccion)}`, meta !== null ? (proyeccion > meta ? ", por encima de la meta." : ", dentro de la meta.") : "."),
-    lineas({ titulo: "Gasto acumulado del mes", series: [
+    ampliable(lineas, { titulo: "Gasto acumulado del mes", series: [
       { nombre: "Este mes", color: COLORES.gasto, puntos: actual, etiqueta: true },
       ...(promedio.length ? [{ nombre: `Promedio ${prev6.length} meses`, color: COLORES.promedio, puntos: promedio, etiqueta: true }] : [])],
     refs: meta !== null ? [{ y: meta, nombre: "Meta" }] : [], xMin: 1, xMax: diasDelMes(ym), etiquetaX: (d) => `día ${d}`, formato: soles }),
@@ -604,12 +604,12 @@ async function vistaAnalisis(v) {
   let acum = 0; const acumPts = meses.filter((m) => m <= ym).map((m, i) => [i, r2((acum += porMes[m].gasto))]);
   const todos = meses.filter((m) => m <= ym);
   const seccionCrec = h("section", { class: "tarjeta" }, h("h2", {}, "Gasto mensual"),
-    barras({ nombre: "Gasto", nombreMarca: "Meta", formato: soles, titulo: "Gasto de cada mes con su meta",
+    ampliable(barras, { nombre: "Gasto", nombreMarca: "Meta", formato: soles, titulo: "Gasto de cada mes con su meta",
       barras: ult12.map((m) => { const mt = metaDe(m)?.meta; const g = r2(porMes[m].gasto);
         return { etiqueta: mesCorto(m), valor: g, marca: mt,
           detalle: mt ? `<div>${m === ym ? "Mes en curso" : g <= mt ? "✓ Cumplió" : "⚠ Se pasó"}</div>` : "" }; }) }),
     h("h3", {}, `Total acumulado desde ${nombreMes(todos[0] || ym)}`),
-    lineas({ titulo: "Gasto total acumulado", series: [{ nombre: "Acumulado", color: COLORES.gasto, puntos: acumPts, etiqueta: true }],
+    ampliable(lineas, { titulo: "Gasto total acumulado", series: [{ nombre: "Acumulado", color: COLORES.gasto, puntos: acumPts, etiqueta: true }],
       xMin: 0, xMax: Math.max(1, acumPts.length - 1), etiquetaX: (i) => mesCorto(todos[i] || ym), formato: soles }));
 
   // 3) Reembolsables, aparte: lo que va sumando y lo que falta cobrar
@@ -618,10 +618,10 @@ async function vistaAnalisis(v) {
   const seccionReemb = h("section", { class: "tarjeta" }, h("h2", {}, "Reembolsables (aparte)"),
     h("div", { class: "kpis" }, kpi("Por cobrar hoy", soles(Math.max(0, porCobrar)), porCobrar > 0 ? "alerta" : ""),
       kpi("Este mes", soles(porMes[ym]?.reemb || 0)), kpi("Últimos 12 meses", soles(ult12.reduce((a, m) => a + porMes[m].reemb, 0)))),
-    reembMeses.length ? barras({ nombre: "Pagado por ti", color: COLORES.reembolso, formato: soles, titulo: "Reembolsables por mes",
+    reembMeses.length ? ampliable(barras, { nombre: "Pagado por ti", color: COLORES.reembolso, formato: soles, titulo: "Reembolsables por mes",
       barras: ult12.map((m) => ({ etiqueta: mesCorto(m), valor: r2(porMes[m].reemb), detalle: `<div>Devuelto: <b>${soles(porMes[m].devuelto)}</b></div>` })) }) : null,
     h("h3", {}, "Por cobrar acumulado"),
-    lineas({ titulo: "Saldo por cobrar a la empresa", series: [{ nombre: "Por cobrar", color: COLORES.reembolso, puntos: cobrarPts.map(([i, y]) => [i, Math.max(0, y)]), etiqueta: true }],
+    ampliable(lineas, { titulo: "Saldo por cobrar a la empresa", series: [{ nombre: "Por cobrar", color: COLORES.reembolso, puntos: cobrarPts.map(([i, y]) => [i, Math.max(0, y)]), etiqueta: true }],
       xMin: 0, xMax: Math.max(1, cobrarPts.length - 1), etiquetaX: (i) => mesCorto(todos[i] || ym), formato: soles }),
     h("p", { class: "suave pequeño" }, "Sube cuando pagas algo reembolsable y baja cuando la empresa te devuelve."));
 
@@ -698,6 +698,44 @@ function seccionPresupuestos(porMes, ym, presup, meta) {
   };
   mostrar();
   return sec;
+}
+
+// ───────────── GRÁFICO AMPLIADO (en horizontal) ─────────────
+/** Envuelve un gráfico con un botón que lo abre en grande, en horizontal. */
+function ampliable(fn, opts) {
+  const g = fn(opts);
+  return h("div", { class: "grafico-amp" }, h("button", { type: "button", class: "btn-ampliar", "aria-label": `Ampliar: ${opts.titulo || ""}`,
+    onclick: () => ampliar(fn, opts) }, "⤢ Ampliar"), g);
+}
+
+async function ampliar(fn, opts) {
+  const area = h("div", { class: "ampliado-area" });
+  const caja = h("div", { class: "ampliado-caja" },
+    h("div", { class: "ampliado-barra" }, h("strong", {}, opts.titulo || ""), h("button", { type: "button", class: "enlace", onclick: () => history.back() }, "✕ Cerrar")),
+    area);
+  const ov = h("div", { class: "ampliado", role: "dialog", "aria-label": opts.titulo || "Gráfico" }, caja);
+  document.body.append(ov);
+  document.body.classList.add("sin-scroll");
+  // Pantalla completa y giro a horizontal donde el teléfono lo permite; si no, se gira la vista con CSS
+  try { await document.documentElement.requestFullscreen?.(); await screen.orientation?.lock?.("landscape"); } catch { /* no soportado */ }
+  const pintar = () => {
+    const W = window.innerWidth, H = window.innerHeight, girar = H > W;
+    const ancho = girar ? H : W, alto = girar ? W : H;
+    Object.assign(caja.style, { width: `${ancho}px`, height: `${alto}px`, transform: girar ? `translateX(${W}px) rotate(90deg)` : "none" });
+    const conLeyenda = (opts.series?.length > 1) || opts.refs?.length || opts.nombreMarca;
+    area.replaceChildren(fn({ ...opts, ancho: Math.round(ancho - 24), alto: Math.max(160, Math.round(alto - 58 - (conLeyenda ? 34 : 0))) }));
+  };
+  pintar();
+  let t; const alCambiar = () => { clearTimeout(t); t = setTimeout(pintar, 120); };
+  window.addEventListener("resize", alCambiar);
+  history.pushState({ ampliado: true }, "");
+  const cerrar = () => {
+    window.removeEventListener("resize", alCambiar); window.removeEventListener("popstate", cerrar);
+    try { screen.orientation?.unlock?.(); } catch { /* nada */ }
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    document.body.classList.remove("sin-scroll"); ov.remove();
+  };
+  window.addEventListener("popstate", cerrar);   // «Cerrar» o el botón atrás del teléfono
 }
 
 /** Préstamos por cobrar: saldo por persona (préstamos − cobros) y su historial con saldo acumulado. */

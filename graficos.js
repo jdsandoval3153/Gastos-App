@@ -37,6 +37,12 @@ document.addEventListener("pointerdown", (e) => ocultadores.forEach((o) => {
 }));
 const esMouse = (ev) => ev.pointerType === "mouse";
 
+/** X del puntero en unidades del SVG; respeta giros y escalas (vista ampliada en horizontal). */
+function aSvg(svg, ev) {
+  const m = svg.getScreenCTM();
+  return m ? new DOMPoint(ev.clientX, ev.clientY).matrixTransform(m.inverse()).x : 0;
+}
+
 function tooltip(cont, alOcultar = () => {}) {
   const t = document.createElement("div"); t.className = "tip"; t.hidden = true; cont.append(t);
   ocultadores.add({ cont, fn: () => { t.hidden = true; alOcultar(); } });
@@ -62,9 +68,9 @@ function leyenda(items) {
  * series: [{ nombre, color, puntos: [[x, y], ...], etiqueta?: true }]
  * refs: [{ y, nombre }] líneas horizontales punteadas (meta).
  */
-export function lineas({ series, refs = [], xMin = 1, xMax, etiquetaX = (x) => x, formato = (y) => y, alto = 220, titulo }) {
+export function lineas({ series, refs = [], xMin = 1, xMax, etiquetaX = (x) => x, formato = (y) => y, alto = 220, ancho = 640, titulo }) {
   const cont = document.createElement("figure"); cont.className = "grafico";
-  const ancho = 640, izq = 40, der = 64, arr = 14, aba = 26;
+  const izq = 40, der = 64, arr = 14, aba = 26;
   const maxY = Math.max(1, ...series.flatMap((se) => se.puntos.map((p) => p[1])), ...refs.map((r) => r.y));
   const { max, ticks } = escalaY(maxY * 1.05);
   const escX = (x) => izq + ((x - xMin) / Math.max(1, xMax - xMin)) * (ancho - izq - der);
@@ -96,7 +102,7 @@ export function lineas({ series, refs = [], xMin = 1, xMax, etiquetaX = (x) => x
   cont.append(svg);
   const tip = tooltip(cont, () => cruz.setAttribute("visibility", "hidden"));
   const mover = (ev) => {
-    const caja = svg.getBoundingClientRect(), px = ((ev.clientX - caja.left) / caja.width) * ancho;
+    const px = aSvg(svg, ev), caja = { width: svg.clientWidth, height: svg.clientHeight };
     const x = Math.round(xMin + ((px - izq) / (ancho - izq - der)) * (xMax - xMin));
     if (x < xMin || x > xMax) return;
     cruz.setAttribute("x1", escX(x)); cruz.setAttribute("x2", escX(x)); cruz.setAttribute("visibility", "visible");
@@ -112,9 +118,9 @@ export function lineas({ series, refs = [], xMin = 1, xMax, etiquetaX = (x) => x
 /**
  * Barras verticales. barras: [{ etiqueta, valor, marca?: número (p. ej. la meta de ese mes), detalle?: html }]
  */
-export function barras({ barras: datos, color = COLORES.gasto, nombreMarca, formato = (y) => y, alto = 220, titulo, nombre }) {
+export function barras({ barras: datos, color = COLORES.gasto, nombreMarca, formato = (y) => y, alto = 220, ancho = 640, titulo, nombre }) {
   const cont = document.createElement("figure"); cont.className = "grafico";
-  const ancho = 640, izq = 40, der = 10, arr = 14, aba = 26;
+  const izq = 40, der = 10, arr = 14, aba = 26;
   const maxY = Math.max(1, ...datos.map((d) => Math.max(d.valor, d.marca || 0)));
   const { max, ticks } = escalaY(maxY * 1.05);
   const escY = (y) => arr + (1 - y / max) * (alto - arr - aba);
@@ -130,7 +136,7 @@ export function barras({ barras: datos, color = COLORES.gasto, nombreMarca, form
     if (d.marca) g.append(s("line", { x1: x - 4, x2: x + w + 4, y1: escY(d.marca), y2: escY(d.marca), stroke: "#1f2a27", "stroke-width": 2.5, "stroke-linecap": "round" }));
     const golpe = s("rect", { x: izq + i * banda, y: arr, width: banda, height: alto - arr - aba, fill: "transparent" });
     const ver = () => {
-      const caja = svg.getBoundingClientRect();
+      const caja = { width: svg.clientWidth, height: svg.clientHeight };
       tip.mostrar(`<div class="tip-t">${d.etiqueta}</div><div>${nombre || "Valor"}: <b>${formato(d.valor)}</b></div>` +
         (d.marca ? `<div>${nombreMarca}: <b>${formato(d.marca)}</b></div>` : "") + (d.detalle || ""),
       ((x + w / 2) / ancho) * caja.width, (Math.min(y, d.marca ? escY(d.marca) : y) / alto) * caja.height);
@@ -142,7 +148,7 @@ export function barras({ barras: datos, color = COLORES.gasto, nombreMarca, form
   });
   svg.addEventListener("pointermove", (ev) => {
     if (esMouse(ev)) return;
-    const caja = svg.getBoundingClientRect(), px = ((ev.clientX - caja.left) / caja.width) * ancho;
+    const px = aSvg(svg, ev);
     const i = Math.floor((px - izq) / banda);
     const objetivo = svg.querySelectorAll(".barra-g rect")[i];
     if (objetivo) objetivo.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch" }));

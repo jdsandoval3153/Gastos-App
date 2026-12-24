@@ -147,3 +147,17 @@ details.tarjeta summary { cursor: pointer; font-weight: 600; }
 .persona-fila .tabla th:nth-child(2), .persona-fila .tabla td:nth-child(2) { text-align: left; }
 .persona-ficha .linea1 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .persona-ficha.inactiva { opacity: .65; }
+/* Gráfico ampliado en horizontal */
+.grafico-amp { position: relative; }
+.btn-ampliar { position: absolute; top: -6px; right: 0; z-index: 2; min-height: 0; padding: 4px 10px; font-size: 12px;
+  background: var(--tarjeta); color: var(--primario); border: 1px solid var(--borde); border-radius: 999px; cursor: pointer; }
+.grafico-amp > .grafico { padding-top: 22px; }
+.ampliado { position: fixed; inset: 0; z-index: 60; background: var(--fondo); overflow: hidden; }
+.ampliado-caja { position: absolute; top: 0; left: 0; transform-origin: top left; box-sizing: border-box; padding: 6px 12px 8px;
+  display: flex; flex-direction: column; background: var(--tarjeta); }
+.ampliado-barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; }
+.ampliado-barra .enlace { min-height: 0; }
+.ampliado-area { flex: 1; min-height: 0; }
+.ampliado-area .grafico { margin: 4px 0 0; }
+.ampliado-area .grafico .eje, .ampliado-area .grafico .eti-ref, .ampliado-area .grafico .eti-serie { font-size: 13px; }
+body.sin-scroll { overflow: hidden; }
